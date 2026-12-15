@@ -664,19 +664,26 @@ function renderMulti(key){
     `<div class="msrow msall${sel.length===0?" on":""}"><span class="msdot"></span><span>全部${key==="bank"?"支行":"阶段"}（共${ROWS.length}宗）</span></div>` +
     (values.length ? `<div class="mslist">` + values.map(v=>{
       const on = sel.indexOf(v)>=0;
-      return `<label class="msrow${on?" checked":""}"><input type="checkbox" value="${esc(v)}"${on?" checked":""}><span>${esc(v)}</span><b>${cnt[v]||0}</b></label>`;
+      return `<label class="msrow${sel.indexOf(v)>=0?" checked":""}" data-v="${esc(v)}"><input type="checkbox" value="${esc(v)}"${sel.indexOf(v)>=0?" checked":""}><span>${esc(v)}</span><b>${cnt[v]||0}</b></label>`;
     }).join("") + `</div>` : `<div class="msrow" style="color:var(--txt3)">暂无选项</div>`) +
     `<div class="msfoot"><button type="button" class="msdone">完成</button></div>`;
   panel.hidden = wasHidden;
   updateMultiBtn(key);
 
-  panel.querySelector(".msall").onclick = ()=>{ S[key]=[]; S.page=1; renderMulti(key); render(); };
+  panel.querySelector(".msall").onclick = ()=>{
+    // 全部：全未选 -> 全选；否则（全选或部分选）-> 清空回“全部”
+    S[key] = sel.length===0 ? values.slice() : []; S.page=1; renderMulti(key); render();
+  };
   panel.querySelectorAll(".mslist input").forEach(cb=>{
     cb.onchange = ()=>{
-      const set = new Set(S[key]);
-      if(cb.checked) set.add(cb.value); else set.delete(cb.value);
-      S[key] = [...set]; S.page = 1;
-      cb.closest(".msrow").classList.toggle("checked", cb.checked);
+      const all = [...panel.querySelectorAll(".mslist input")];
+      const vals = all.filter(x=>x.checked).map(x=>x.value);
+      S[key] = (vals.length === all.length && all.length) ? [] : vals; S.page = 1;
+      const rows = [...panel.querySelectorAll(".msrow[data-v]")];
+      rows.forEach(row=>{
+        const cb2 = row.querySelector("input");
+        if(cb2) row.classList.toggle("checked", cb2.checked);
+      });
       panel.querySelector(".msall").classList.toggle("on", S[key].length===0);
       updateMultiBtn(key);
       render();
