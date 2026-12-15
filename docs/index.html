@@ -218,33 +218,6 @@ td.chg::before{content:"";width:4px;height:4px;border-radius:50%;background:#d99
   background:#f0ecff;color:#6b4fd8;border:1px solid #ddd5fb;
   margin-left:5px;white-space:nowrap;
 }
-/* 数据汇总面板（可折叠） */
-.summ-wrap{margin-bottom:12px}
-.summ-toggle{
-  display:inline-flex;align-items:center;gap:7px;padding:6px 11px;
-  border:1px solid var(--line);border-radius:7px;background:var(--panel);
-  cursor:pointer;user-select:none;font-size:12px;color:var(--txt2);transition:.12s;
-}
-.summ-toggle:hover{background:var(--panel2);border-color:var(--ring)}
-.summ-toggle .caret{display:inline-block;color:var(--txt3);font-size:10px;transition:transform .15s}
-.summ-toggle .lead{font-weight:600}
-.summ-toggle .brief{color:var(--txt3);font-weight:400}
-.summ-wrap.folded .summ-toggle .caret{transform:rotate(-90deg)}
-.summ-wrap.folded .summ{display:none}
-.summ{display:flex;flex-wrap:wrap;gap:12px;margin-top:9px}
-.summ .grp{flex:1;min-width:300px;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:11px 13px;box-shadow:0 1px 1px rgba(16,32,56,.03)}
-.summ .grp h4{font-size:12px;color:var(--txt3);font-weight:600;margin-bottom:9px;display:flex;align-items:center;gap:8px}
-.summ .grp h4 .tot{font-weight:400}
-.summ .row{display:flex;flex-wrap:wrap;gap:6px}
-.summ .chip{
-  display:inline-flex;align-items:center;gap:6px;background:var(--panel2);
-  border:1px solid var(--line);border-radius:6px;padding:4px 9px;
-  font-size:11.5px;color:var(--txt2);cursor:pointer;transition:.12s;
-}
-.summ .chip:hover{border-color:var(--ring);background:#eef4f9}
-.summ .chip.on{background:#e8f6f8;border-color:#8ed4de;color:var(--cyan)}
-.summ .chip b{font-variant-numeric:tabular-nums;color:var(--txt);font-weight:700;background:#fff;border:1px solid var(--line);border-radius:4px;padding:0 5px;line-height:16px}
-.summ .chip.on b{color:var(--cyan);border-color:#a8dde5}
 .empty{padding:44px;text-align:center;color:var(--txt3);font-size:13px}
 
 .pager{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-top:12px}
@@ -301,8 +274,6 @@ td.chg::before{content:"";width:4px;height:4px;border-radius:50%;background:#d99
   .bar .msbtn .lbl{max-width:120px}
   .bar .btn{flex:1 1 auto;padding:8px 9px;font-size:12px}
   .mspanel{width:min(268px,calc(100vw - 40px));max-height:60vh}
-  .summ{gap:8px}
-  .summ .grp{min-width:0;width:100%}
   .pager{justify-content:center;text-align:center;gap:8px}
   .pg-btns{flex-wrap:wrap;justify-content:center}
   .pg-info{width:100%}
@@ -357,7 +328,7 @@ td.chg::before{content:"";width:4px;height:4px;border-radius:50%;background:#d99
   body{font-size:11px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
   /* 打印时保留 fixed 水印层：Chrome 打印会让 fixed 元素在每一页重复渲染，保证 PDF 每页都有水印 */
   .wm{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}
-  .bar,#toast,.pager,.imask,.summ-wrap,#loginmask,.sync-pill{display:none!important}
+  .bar,#toast,.pager,.imask,#loginmask,.sync-pill{display:none!important}
   .hd{margin-bottom:10px}
   h1{font-size:16px}
   #ttl::after{display:none!important}
@@ -449,13 +420,6 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
     <div class="mspanel" id="f-stage-panel" hidden></div>
   </div>
   <button class="btn" id="reset">重置</button>
-</div>
-
-<div class="summ-wrap folded" id="summ-wrap">
-  <div class="summ-toggle" id="summ-toggle" role="button" tabindex="0" aria-expanded="false" title="点击展开 / 收起数据汇总">
-    <span class="caret">▾</span><span class="lead">数据汇总</span><span class="brief" id="summ-brief">按经办支行 / 处置阶段 · 共 30 宗</span>
-  </div>
-  <div class="summ" id="summ"></div>
 </div>
 
 <div class="wrap">
@@ -738,48 +702,6 @@ function getFiltered(){
   });
 }
 
-/* 数据汇总面板：基于全量 ROWS 按经办支行 / 处置阶段分组统计。
-   点击标签可多选筛选（可叠加多个）；再次点击取消该项。多选面板点「全部」即不做该维度筛选。*/
-function renderSummary(){
-  const box = document.getElementById("summ");
-  if(!box) return;
-  const bankCnt = countBy("bank");
-  const stageCnt = countBy("stage");
-  // 支行：按案件数降序；阶段：按预设流程顺序
-  const bankKeys = Object.keys(bankCnt).sort((a,b)=> bankCnt[b]-bankCnt[a] || a.localeCompare(b,"zh"));
-  const stageOrder = allStages().concat(["未指定"]);
-  const stageKeys = Object.keys(stageCnt).sort((a,b)=>{
-    const ia = stageOrder.indexOf(a), ib = stageOrder.indexOf(b);
-    if(ia < 0 && ib < 0) return stageCnt[b]-stageCnt[a] || a.localeCompare(b,"zh");
-    if(ia < 0) return 1; if(ib < 0) return -1; return ia-ib;
-  });
-  const chip = (k, n, type)=>{
-    const on = (type==="bank" ? S.bank : S.stage).indexOf(k) >= 0;
-    let style = "";
-    if(type==="stage" && (STAGE_COLOR[k] || CUSTOM_STAGES.indexOf(k)>=0)){ const sc=stageColor(k); style = ` style="background:${sc[1]};border-color:${sc[1]};color:${sc[0]}"`; }
-    return `<span class="chip${on?" on":""}"${style} data-k="${esc(k)}" data-t="${type}">${esc(k)} <b>${n}</b></span>`;
-  };
-  box.innerHTML = `
-    <div class="grp">
-      <h4>按经办支行 <span class="tot">共 ${ROWS.length} 宗 · ${bankKeys.length} 个支行</span></h4>
-      <div class="row">${bankKeys.map(k=>chip(k,bankCnt[k],"bank")).join("")||'<span class="cnt">无数据</span>'}</div>
-    </div>
-    <div class="grp">
-      <h4>按处置阶段 <span class="tot">共 ${ROWS.length} 宗 · ${stageKeys.length} 个阶段</span></h4>
-      <div class="row">${stageKeys.map(k=>chip(k,stageCnt[k],"stage")).join("")||'<span class="cnt">无数据</span>'}</div>
-    </div>`;
-  box.querySelectorAll(".chip").forEach(c=>{
-    c.onclick = ()=>{
-      const t = c.dataset.t, k = c.dataset.k;
-      const arr = S[t], i = arr.indexOf(k);
-      if(i >= 0) arr.splice(i, 1); else arr.push(k);     // 多选：再次点击取消该项
-      S.page = 1;
-      renderMulti(t);                                   // 同步多选面板的勾选状态
-      render();
-    };
-  });
-}
-
 // 重建当前数据集 ROWS：基线 - 已删除 + 新增，再叠加字段级修改（含撤销回原值）
 function applyEdits(){
   const del = new Set(DELETED.map(Number));
@@ -888,9 +810,6 @@ function render(){
   const total = all.length;
   document.getElementById("n").textContent = total;
   document.getElementById("tot").textContent = ROWS.length;
-  const sb = document.getElementById("summ-brief");
-  if(sb) sb.textContent = "按经办支行 / 处置阶段 · 共 " + ROWS.length + " 宗";
-  renderSummary();
 
   const per = PRINTING ? 1e9 : PAGE;              // 打印时一页铺开全部
   const pages = Math.max(1, Math.ceil(total/per));
@@ -1523,24 +1442,6 @@ else ttlEl.onclick = editTitle;
 if(READONLY){
   // 只读版：移除编辑相关按钮与"已改"计数，仅保留筛选 / PDF
   document.querySelectorAll(".edit-only").forEach(el=>el.remove());
-}
-// 汇总面板折叠：默认收起保持简洁，点击展开/收起；状态按 SEED 本地持久化。
-// 导出页在新环境打开时 localStorage 为空，沿用 HTML 中固化的折叠状态（所见即所得）。
-const SFKEY = "dg-icbc-sumfold-" + SEED;
-const sumWrap = document.getElementById("summ-wrap");
-const sumToggle = document.getElementById("summ-toggle");
-function setSumFold(folded){
-  if(!sumWrap) return;
-  sumWrap.classList.toggle("folded", folded);
-  if(sumToggle) sumToggle.setAttribute("aria-expanded", folded ? "false" : "true");
-  try{ localStorage.setItem(SFKEY, folded ? "1" : "0"); }catch(e){}
-}
-if(sumWrap && sumToggle){
-  let foldSaved = null;
-  try{ foldSaved = localStorage.getItem(SFKEY); }catch(e){}
-  if(foldSaved !== null) setSumFold(foldSaved === "1");
-  sumToggle.onclick = ()=> setSumFold(!sumWrap.classList.contains("folded"));
-  sumToggle.onkeydown = e=>{ if(e.key === "Enter" || e.key === " "){ e.preventDefault(); sumToggle.click(); } };
 }
 // 筛选区常驻显示（无折叠按钮）
 document.getElementById("q").oninput = e=>{ S.q = e.target.value; S.page = 1; render(); };
