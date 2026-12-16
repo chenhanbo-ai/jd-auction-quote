@@ -1416,6 +1416,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
         '<div class="vi-meta">'+esc(meta)+'</div></div>'+
         '<div class="vi-acts">'+
           '<button class="btn btn-ghost vact-open" data-act="open">打开</button>'+
+          '<button class="btn btn-ghost" data-act="copy">复制</button>'+
           '<button class="btn btn-ghost" data-act="rename">改名</button>'+
           '<button class="btn btn-ghost vact-del" data-act="del">删除</button>'+
         '</div></div>';
@@ -1468,6 +1469,25 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     toast('已改名');
     if(CLOUD_ENABLED) autoCloudSync();
   }
+  function copyVault(id){
+    const arr=vaultRead();
+    const idx=arr.findIndex(x=>x.id===id);
+    if(idx<0) return;
+    const src=arr[idx];
+    const baseName=(src.name||'未命名方案').replace(/\s*（副本\d*）$/,'');
+    let n=1, exists=true, name='';
+    while(exists && n<100){
+      name=baseName+'（副本'+(n===1?'':' '+n)+'）';
+      exists=arr.some(x=>(x.name||'')===name);
+      n++;
+    }
+    const copy={ id:uid(), name, savedAt:nowLabel(), data:clone(src.data) };
+    arr.splice(idx,0,copy); // 插在源方案后面，便于查看
+    if(!vaultWrite(arr)) return;
+    renderVaultList(); updateCurBar();
+    toast('已复制为：'+name);
+    if(CLOUD_ENABLED) autoCloudSync();
+  }
   function delVault(id){
     const item=vaultRead().find(x=>x.id===id);
     if(!item) return;
@@ -1514,6 +1534,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     const row=btn.closest('.vault-item'); if(!row) return;
     const id=row.dataset.id, act=btn.dataset.act;
     if(act==='open') openVault(id);
+    else if(act==='copy') copyVault(id);
     else if(act==='rename') renameVault(id);
     else if(act==='del') delVault(id);
   });
