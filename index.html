@@ -1047,7 +1047,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     return isFinite(parseFloat(s)) && /^[-+]?\d*\.?\d+$/.test(s);
   }
   function discountLabel(rawPct){
-    const zhe = round2(numVal(rawPct,0)/10);
+    const pct = numVal(rawPct,0);
+    if(Math.abs(pct-100)<1e-9) return '原价';
+    const zhe = round2(pct/10);
     const s = Number(zhe.toFixed(2)).toString();
     return s+'折';
   }
