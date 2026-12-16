@@ -826,6 +826,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     <span class="cb-name" id="curName">未命名方案</span>
     <span class="cb-dot" id="curDot" title="绿=已存档，黄=有未存档修改"></span>
     <span class="cb-state" id="curState">尚未存档到本地</span>
+    <button class="btn btn-primary" id="btnCurSave" style="margin-left:10px;padding:6px 12px;font-size:12px;border-radius:8px">保存修改到云端</button>
   </div>
 
   <div class="grid">
@@ -963,6 +964,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       <input type="text" id="vaultName" placeholder="方案名称，如：黄牛埔14栋103（留空用项目名）">
       <button class="btn btn-primary" id="btnVaultSave">存档当前方案</button>
     </div>
+    <div class="vault-cloudstate" id="vaultSaveHint" style="margin:-4px 0 10px">修改方案后点「存档当前方案」或「同步到云端」，修改内容会一起上传到云端。</div>
     <div class="vault-new">
       <button class="btn btn-ghost" id="btnVaultNew">＋ 新建空白客户方案（不影响已存方案）</button>
     </div>
@@ -1131,6 +1133,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     $('previewBody').innerHTML=html;
     $('q_date').textContent='生成日期：'+dateStr;
     if(typeof updateCurBar==='function') updateCurBar();
+    if(typeof scheduleAutoSync==='function') scheduleAutoSync();
   }
 
   function refreshAll(){ syncAmounts(); renderPreview(); }
@@ -1224,6 +1227,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     // 写入 URL hash，使当前链接本身即为锁定版本
     try{ history.replaceState(null,'',location.href.split('#')[0]+'#p='+encodeURIComponent(encodeState(state))); }catch(e){}
     renderPreview(); applyLockUI();
+    if(currentVaultId) saveCurrentNow();
     toast('方案已保存并锁定（只读）');
   });
   $('btnUnlock').addEventListener('click',()=>{
@@ -1232,6 +1236,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     state.lockedDate='';
     try{ history.replaceState(null,'',location.href.split('#')[0]+'#p='+encodeURIComponent(encodeState(state))); }catch(e){}
     applyLockUI(); renderPreview();
+    if(currentVaultId) saveCurrentNow();
     toast('已解锁，可继续编辑');
   });
 
@@ -1277,6 +1282,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     $('f_assessed').value=state.assessed;
     $('f_remark').value=state.remark||'';
     renderRounds(); renderPreview(); applyLockUI();
+    if(typeof scheduleAutoSync==='function') scheduleAutoSync();
   }
   function loadFromHash(){
     const m=location.hash.match(/p=([^&]+)/);
@@ -1319,7 +1325,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     BIN_NAME: 'jdQuoteVaultV1' // 仅用于新建 bin 时命名
   };
   const CLOUD_ENABLED = /^https?:/i.test(location.protocol) && !!CLOUD_CFG.MASTER_KEY && !!CLOUD_CFG.BIN_ID;
-  let cloudBusy = false;
+  let cloudQueue = Promise.resolve();
+  // 串行执行，避免多个并发同步互相覆盖
+  function enqueueCloud(task){ cloudQueue = cloudQueue.then(task).catch(()=>{}); return cloudQueue; }
   function cloudState(text, cls){
     const el=$('vaultCloudState'); if(!el) return;
     el.textContent = text;
@@ -1327,53 +1335,124 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
   }
   function refreshCloudState(){
     if(CLOUD_ENABLED){
-      cloudState('云同步已启用：存档会自动上传云端，手机/电脑打开本页面可拉取同一份方案库。', 'ok');
+      cloudState('云同步已启用：每次保存/修改都会自动上传云端，手机/电脑打开本页面会拉取同一份方案库。', 'ok');
     }else{
       cloudState('云同步未配置（当前仅保存在本机浏览器）。可先用「导出方案库文件」备份，或稍后填入云端配置。', '');
     }
   }
-  // 云 API：读取/写入整个方案库
+  // 云 API：读取/写入整个方案库（带超时与重试，网络抖动时自动重试 3 次）
+  async function fetchRetry(url, opts, tries){
+    let lastErr;
+    for(let k=0;k<tries;k++){
+      try{
+        const ctl = new AbortController();
+        const tid = setTimeout(()=>ctl.abort(), 15000);
+        try{ return await fetch(url, Object.assign({}, opts, { signal: ctl.signal })); }
+        finally{ clearTimeout(tid); }
+      }catch(e){ lastErr=e; await new Promise(r=>setTimeout(r, 500*(k+1))); }
+    }
+    throw lastErr;
+  }
   async function cloudPull(){
     if(!CLOUD_ENABLED) throw new Error('云端未配置');
-    const r = await fetch('https://api.jsonbin.io/v3/b/'+CLOUD_CFG.BIN_ID+'/latest', {
+    const r = await fetchRetry('https://api.jsonbin.io/v3/b/'+CLOUD_CFG.BIN_ID+'/latest', {
       headers: { 'X-Master-Key': CLOUD_CFG.MASTER_KEY }
-    });
+    }, 3);
     if(!r.ok) throw new Error('拉取失败 HTTP '+r.status);
     const j = await r.json();
     return (j && j.record && Array.isArray(j.record.items)) ? j.record.items : [];
   }
   async function cloudPush(items){
     if(!CLOUD_ENABLED) throw new Error('云端未配置');
-    const r = await fetch('https://api.jsonbin.io/v3/b/'+CLOUD_CFG.BIN_ID, {
+    const r = await fetchRetry('https://api.jsonbin.io/v3/b/'+CLOUD_CFG.BIN_ID, {
       method: 'PUT',
       headers: { 'X-Master-Key': CLOUD_CFG.MASTER_KEY, 'Content-Type': 'application/json' },
       body: JSON.stringify({ items: items, updatedAt: Date.now() })
-    });
+    }, 3);
     if(!r.ok) throw new Error('上传失败 HTTP '+r.status);
     return true;
   }
-  // 合并策略：以 id 为键，取 savedAt 较新的记录，避免覆盖新改的
+  // 合并策略：以 id 为键，取修改时间（updatedAt，旧数据回退 savedAt）较新的记录，避免覆盖新改的
   function mergeVault(local, remote){
     const map = new Map();
     local.forEach(x=>{ if(x&&x.id) map.set(x.id, x); });
     remote.forEach(x=>{
       if(!x||!x.id) return;
       const cur = map.get(x.id);
-      if(!cur || String(x.savedAt||'') > String(cur.savedAt||'')) map.set(x.id, x);
+      if(!cur || itemTime(x) > itemTime(cur)) map.set(x.id, x);
     });
-    return Array.from(map.values()).sort((a,b)=>String(b.savedAt||'').localeCompare(String(a.savedAt||'')));
+    return Array.from(map.values()).sort((a,b)=>itemTime(b)-itemTime(a));
   }
-  // 自动同步（静默）：有云端配置时，存档后自动上传
-  async function autoCloudSync(){
-    if(!CLOUD_ENABLED || cloudBusy) return;
-    cloudBusy = true;
-    try{
-      const merged = await cloudPull();
-      const all = mergeVault(vaultRead(), merged);
-      vaultWrite(all);
-      await cloudPush(all);
-    }catch(e){ console.warn('autoCloudSync', e); }
-    finally{ cloudBusy = false; }
+  function itemTime(x){
+    if(x && typeof x.updatedAt==='number' && x.updatedAt>0) return x.updatedAt;
+    // 旧存档只有 savedAt（YYYY-MM-DD HH:mm），按本地时间换算
+    const m = String((x&&x.savedAt)||'').match(/(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2})/);
+    if(m) return new Date(+m[1], +m[2]-1, +m[3], +m[4], +m[5]).getTime();
+    return 0;
+  }
+  // 把当前编辑器里「正在编辑的方案」回写进方案库（如果它已存档），保证修改内容随同步上传
+  function syncCurrentIntoVault(){
+    const arr = vaultRead();
+    if(!currentVaultId) return arr;
+    const idx = arr.findIndex(x=>x.id===currentVaultId);
+    if(idx<0) return arr;
+    const cur = snap();
+    if(cur === savedSnapshot) return arr; // 没有新修改
+    readForm();
+    arr[idx].data = clone(state);
+    arr[idx].updatedAt = Date.now();
+    if(!arr[idx].savedAt) arr[idx].savedAt = nowLabel();
+    vaultWrite(arr);
+    savedSnapshot = cur;
+    return arr;
+  }
+  // 核心同步：把本机（含当前编辑中的修改）与云端合并后上传，返回最终全部方案
+  async function syncCore(){
+    // 先回写当前编辑内容再拉取，避免「拉取消掉刚改的」
+    let local = syncCurrentIntoVault();
+    const remote = await cloudPull();
+    const all = mergeVault(local, remote);
+    vaultWrite(all);
+    savedSnapshot = snap(); // 已与库一致
+    await cloudPush(all);
+    return all;
+  }
+  // 自动同步（静默）：有云端配置时，存档/修改/复制/删除后自动上传；失败会提示
+  async function autoCloudSync(showToast){
+    if(!CLOUD_ENABLED) return;
+    enqueueCloud(async()=>{
+      try{
+        const all = await syncCore();
+        renderVaultList(); updateCurBar();
+        if(showToast) toast('已保存并同步到云端');
+      }catch(e){
+        console.warn('autoCloudSync', e);
+        const el=$('curState'); if(el && currentVaultId) el.textContent='自动同步失败：'+e.message+'，请点「保存修改到云端」重试';
+        if(showToast) toast('云端同步失败：'+e.message);
+      }
+    });
+  }
+  function saveCurrentNow(){
+    if(!currentVaultId){ toast('当前方案尚未存档：请在「方案库·存档」中先存档'); return; }
+    readForm();
+    syncCurrentIntoVault();
+    updateCurBar();
+    autoCloudSync(true);
+  }
+  // 编辑中自动保存：停止输入 1.5 秒后，把正在编辑的方案（已存档）修改上传云端
+  let autoSyncTimer=null;
+  function scheduleAutoSync(){
+    if(!CLOUD_ENABLED) return;
+    if(!currentVaultId) return;
+    clearTimeout(autoSyncTimer);
+    autoSyncTimer=setTimeout(()=>{
+      if(!currentVaultId) return;
+      readForm();
+      if(snap()===savedSnapshot) return;
+      syncCurrentIntoVault();
+      updateCurBar();
+      autoCloudSync(false);
+    }, 1500);
   }
   let currentVaultId='';
   let savedSnapshot=''; // 上次存档时的快照，用于判断是否有未存档修改
@@ -1399,9 +1478,12 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     const dot=$('curDot');
     dot.classList.toggle('dirty',dirty);
     dot.title=item?(dirty?'有未存档修改':'已与存档一致'):'尚未存档';
-    $('curState').textContent = item
-      ? (dirty ? ('已存档 '+item.savedAt+' · 有未存档修改') : ('已存档 · '+item.savedAt))
-      : '尚未存档到本地 · 点「方案库 · 存档」保存';
+    if(item){
+      $('curState').textContent = dirty ? ('已存档 '+item.savedAt+' · 有未存档修改（点右侧按钮保存到云端）') : ('已存档 · '+(item.savedAt||'')+(CLOUD_ENABLED?' · 修改会自动同步云端':''));
+    }else{
+      $('curState').textContent = '尚未存档到本地 · 点「方案库 · 存档」保存';
+    }
+    const cb=$('btnCurSave'); if(cb) cb.style.display = item ? '' : 'none';
   }
   function renderVaultList(){
     const arr=vaultRead();
@@ -1424,27 +1506,26 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
   }
   function saveVault(){
     readForm();
-    const name=$('vaultName').value.trim()||(state.name||'未命名方案');
     const arr=vaultRead();
-    if(currentVaultId){
-      const idx=arr.findIndex(x=>x.id===currentVaultId);
-      if(idx>=0){
-        arr[idx].name=name; arr[idx].savedAt=nowLabel(); arr[idx].data=clone(state);
-      }else{
-        currentVaultId=uid();
-        arr.unshift({id:currentVaultId,name,savedAt:nowLabel(),data:clone(state)});
-      }
+    const ci=currentVaultId ? arr.findIndex(x=>x.id===currentVaultId) : -1;
+    const inpName=$('vaultName').value.trim();
+    // 当前方案已存档且未改名：视为「保存修改」
+    const editingExisting = ci>=0;
+    const name = editingExisting ? (inpName || arr[ci].name || state.name || '未命名方案') : (inpName || state.name || '未命名方案');
+    const now=Date.now();
+    if(editingExisting){
+      arr[ci].name=name; arr[ci].savedAt=nowLabel(); arr[ci].updatedAt=now; arr[ci].data=clone(state);
     }else{
       currentVaultId=uid();
-      arr.unshift({id:currentVaultId,name,savedAt:nowLabel(),data:clone(state)});
+      arr.unshift({id:currentVaultId,name,savedAt:nowLabel(),updatedAt:now,data:clone(state)});
     }
     if(!vaultWrite(arr)) return;
     try{ localStorage.setItem(CUR_KEY,currentVaultId); }catch(e){}
     savedSnapshot=snap();
     $('vaultName').value='';
     renderVaultList(); updateCurBar();
-    toast('已存档：'+name);
-    if(CLOUD_ENABLED) autoCloudSync();
+    toast(editingExisting ? ('已保存修改：'+name+(CLOUD_ENABLED?'，正在同步云端…':'')) : ('已存档：'+name+(CLOUD_ENABLED?'，正在同步云端…':'')));
+    if(CLOUD_ENABLED) autoCloudSync(false);
   }
   function openVault(id){
     const item=vaultRead().find(x=>x.id===id);
@@ -1464,10 +1545,11 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     const nn=prompt('输入新的方案名称',item.name||'');
     if(nn===null) return;
     item.name=nn.trim()||item.name;
+    item.updatedAt=Date.now();
     if(!vaultWrite(arr)) return;
     renderVaultList(); updateCurBar();
-    toast('已改名');
-    if(CLOUD_ENABLED) autoCloudSync();
+    toast(CLOUD_ENABLED ? '已改名，正在同步云端…' : '已改名');
+    if(CLOUD_ENABLED) autoCloudSync(false);
   }
   function copyVault(id){
     const arr=vaultRead();
@@ -1481,12 +1563,13 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       exists=arr.some(x=>(x.name||'')===name);
       n++;
     }
-    const copy={ id:uid(), name, savedAt:nowLabel(), data:clone(src.data) };
+    const now=Date.now();
+    const copy={ id:uid(), name, savedAt:nowLabel(), updatedAt:now, data:clone(src.data) };
     arr.splice(idx,0,copy); // 插在源方案后面，便于查看
     if(!vaultWrite(arr)) return;
     renderVaultList(); updateCurBar();
-    toast('已复制为：'+name);
-    if(CLOUD_ENABLED) autoCloudSync();
+    toast(CLOUD_ENABLED ? ('已复制为：'+name+'，正在同步云端…') : ('已复制为：'+name));
+    if(CLOUD_ENABLED) autoCloudSync(false);
   }
   function delVault(id){
     const item=vaultRead().find(x=>x.id===id);
@@ -1496,9 +1579,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     if(currentVaultId===id){ currentVaultId=''; try{ localStorage.removeItem(CUR_KEY); }catch(e){} }
     renderVaultList(); updateCurBar();
     toast('已删除存档');
-    if(CLOUD_ENABLED){
-      (async()=>{ try{ await cloudPush(vaultRead()); }catch(e){ console.warn('del sync',e); } })();
-    }
+    if(CLOUD_ENABLED) autoCloudSync(false);
   }
   function newPlan(){
     const dirty=currentVaultId && snap()!==savedSnapshot;
@@ -1524,6 +1605,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     toast('已新建空白方案，请填写新客户信息');
   }
   $('btnVault').addEventListener('click',()=>{ renderVaultList(); refreshCloudState(); $('vaultOverlay').classList.add('show'); });
+  $('btnCurSave').addEventListener('click',saveCurrentNow);
   $('btnVaultClose').addEventListener('click',()=>$('vaultOverlay').classList.remove('show'));
   $('vaultOverlay').addEventListener('click',e=>{ if(e.target===$('vaultOverlay')) $('vaultOverlay').classList.remove('show'); });
   $('btnVaultSave').addEventListener('click',saveVault);
@@ -1542,32 +1624,34 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
   // ---- 云同步与方案库文件导出/导入 ----
   async function doCloudSync(){
     if(!CLOUD_ENABLED){ toast('云端未配置：可用「导出方案库文件」备份'); return; }
-    if(cloudBusy) return;
-    cloudBusy=true; cloudState('正在上传到云端…','');
-    try{
-      const remote = await cloudPull();
-      const all = mergeVault(vaultRead(), remote);
-      vaultWrite(all);
-      await cloudPush(all);
-      renderVaultList(); updateCurBar();
-      cloudState('✅ 已同步到云端：共 '+all.length+' 个方案（手机/电脑打开本页即可拉取）。','ok');
-      toast('已同步到云端');
-    }catch(e){ cloudState('上传失败：'+e.message,'err'); toast('同步失败：'+e.message); }
-    finally{ cloudBusy=false; }
+    cloudState('正在上传到云端…','');
+    enqueueCloud(async()=>{
+      try{
+        const all = await syncCore();
+        renderVaultList(); updateCurBar();
+        cloudState('✅ 已同步到云端：共 '+all.length+' 个方案（含当前方案的修改，手机/电脑打开本页即可拉取）。','ok');
+        toast('已同步到云端（含当前修改）');
+      }catch(e){ cloudState('上传失败：'+e.message,'err'); toast('同步失败：'+e.message); }
+    });
   }
   async function doCloudPull(){
     if(!CLOUD_ENABLED){ toast('云端未配置：可用「导入方案库文件」恢复'); return; }
-    if(cloudBusy) return;
-    cloudBusy=true; cloudState('正在从云端拉取…','');
-    try{
-      const remote = await cloudPull();
-      const all = mergeVault(vaultRead(), remote);
-      vaultWrite(all);
-      renderVaultList(); updateCurBar();
-      cloudState('✅ 已从云端拉取：共 '+all.length+' 个方案。','ok');
-      toast('已从云端拉取');
-    }catch(e){ cloudState('拉取失败：'+e.message,'err'); toast('拉取失败：'+e.message); }
-    finally{ cloudBusy=false; }
+    cloudState('正在从云端拉取…','');
+    enqueueCloud(async()=>{
+      try{
+        const remote = await cloudPull();
+        const all = mergeVault(vaultRead(), remote);
+        vaultWrite(all);
+        // 如果当前打开的方案在云端有更新，且本地没改过，也刷新编辑区
+        if(currentVaultId && snap()===savedSnapshot){
+          const fresh = all.find(x=>x.id===currentVaultId);
+          if(fresh && fresh.data){ applyState(clone(fresh.data)); savedSnapshot=snap(); }
+        }
+        renderVaultList(); updateCurBar();
+        cloudState('✅ 已从云端拉取：共 '+all.length+' 个方案。','ok');
+        toast('已从云端拉取');
+      }catch(e){ cloudState('拉取失败：'+e.message,'err'); toast('拉取失败：'+e.message); }
+    });
   }
   function doVaultExport(){
     const arr=vaultRead();
@@ -1595,7 +1679,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
         if(!vaultWrite(all)) return;
         renderVaultList(); updateCurBar();
         toast('已导入：'+incoming.length+' 个方案（已合并去重）');
-        if(CLOUD_ENABLED) autoCloudSync();
+        if(CLOUD_ENABLED) autoCloudSync(false);
       }catch(e){ toast('导入失败：文件不是有效的方案库 JSON'); }
     };
     fr.readAsText(file);
