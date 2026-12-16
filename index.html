@@ -657,6 +657,34 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
   .toast{position:fixed;bottom:28px;left:50%;transform:translateX(-50%) translateY(20px);background:#c81623;color:#fff;padding:12px 22px;border-radius:30px;font-size:13px;opacity:0;pointer-events:none;transition:.3s;z-index:80;box-shadow:0 10px 30px rgba(0,0,0,.2);max-width:90vw;text-align:center}
   .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 
+  /* 当前方案条 */
+  .curbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px;padding:11px 15px;background:var(--card);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow);font-size:12.5px;color:var(--muted)}
+  .curbar .cb-tag{display:inline-flex;align-items:center;gap:6px;font-weight:600;color:var(--primary-dark)}
+  .curbar .cb-tag svg{width:15px;height:15px}
+  .curbar .cb-name{color:var(--ink);font-weight:600}
+  .curbar .cb-dot{width:7px;height:7px;border-radius:50%;background:#26a269;display:inline-block;flex:0 0 7px}
+  .curbar .cb-dot.dirty{background:#e6a100}
+  .curbar .cb-state{margin-left:auto;font-size:11.5px}
+  /* 方案库弹窗 */
+  .vault-modal{max-width:660px}
+  .vault-save{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+  .vault-save input{flex:1 1 240px;min-width:0}
+  .vault-save .btn{flex:0 0 auto}
+  .vault-new{margin-bottom:12px}
+  .vault-new .btn{width:100%}
+  .vault-list{max-height:46vh;overflow:auto;border:1px solid var(--border);border-radius:10px}
+  .vault-item{display:flex;align-items:center;gap:10px;padding:11px 12px;border-bottom:1px solid var(--border)}
+  .vault-item:last-child{border-bottom:none}
+  .vault-item.active{background:#fff5f4}
+  .vault-item .vi-info{flex:1;min-width:0}
+  .vault-item .vi-title{font-size:13.5px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .vault-item .vi-meta{font-size:11px;color:var(--muted);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .vault-item .vi-acts{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end}
+  .vault-item .vi-acts .btn{padding:6px 10px;font-size:12px;border-radius:7px}
+  .vault-item .vi-acts .vact-open{background:var(--primary);color:#fff;border-color:var(--primary)}
+  .vault-item .vi-acts .vact-del{color:#c81623}
+  .vault-empty{padding:26px;text-align:center;color:var(--muted);font-size:13px;line-height:1.7}
+
   /* ============ 平板 ============ */
   @media(max-width:900px){
     .grid{grid-template-columns:1fr}
@@ -746,11 +774,20 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     .modal h3{font-size:16px}
     .modal .linkbox{flex-direction:column}
     .modal .linkbox .btn{width:100%}
+
+    .curbar{padding:10px 12px;font-size:12px;gap:8px}
+    .curbar .cb-state{margin-left:0;flex-basis:100%}
+    .vault-save input{flex-basis:100%}
+    .vault-save .btn{flex:1 1 calc(50% - 4px)}
+    .vault-item{flex-wrap:wrap}
+    .vault-item .vi-info{flex-basis:100%}
+    .vault-item .vi-acts{flex-basis:100%;justify-content:flex-start}
+    .vault-list{max-height:52vh}
   }
 
   @media print{
     body{background:#fff;padding:0}
-    .editor,.actions,.overlay,.toast{display:none!important}
+    .editor,.actions,.overlay,.toast,.curbar{display:none!important}
     .grid{display:block;margin:0}
     .panel{box-shadow:none;border:none}
     .panel-head{display:none!important}
@@ -777,6 +814,13 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     <div class="lk-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div>
     <div class="lk-txt"><b>方案已保存并锁定</b>，内容为只读定稿，对方打开分享链接也无法修改。如需调整，请点右侧「解锁编辑」。</div>
     <button class="btn btn-ghost" id="btnUnlock">解锁编辑</button>
+  </div>
+
+  <div class="curbar" id="curbar">
+    <span class="cb-tag"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h10"/></svg>当前方案</span>
+    <span class="cb-name" id="curName">未命名方案</span>
+    <span class="cb-dot" id="curDot" title="绿=已存档，黄=有未存档修改"></span>
+    <span class="cb-state" id="curState">尚未存档到本地</span>
   </div>
 
   <div class="grid">
@@ -860,6 +904,14 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
   </div>
 
   <div class="actions">
+    <button class="btn btn-ghost" id="btnVault">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+      方案库 · 存档
+    </button>
+    <button class="btn btn-ghost" id="btnNewPlan">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+      新建客户方案
+    </button>
     <button class="btn btn-primary" id="btnSaveLock">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg>
       保存并锁定
@@ -881,9 +933,26 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       恢复默认
     </button>
     <div class="spacer"></div>
-    <span class="hint">手机点「导出方案」→「在新页面打开原图」→ 长按图片存相册，再从相册打印成 PDF（无水印）；⚠️ 直接点「打印」会有 WorkBuddy 预览水印</span>
+    <span class="hint">定稿后点「方案库 · 存档」把本方案存到本机（下次可打开继续改）；做新客户点「新建客户方案」，互不干扰。手机导出：点「导出方案」→「在新页面打开原图」→ 长按存相册；⚠️ 直接点「打印」会有 WorkBuddy 预览水印</span>
   </div>
 
+</div>
+
+<!-- Vault modal -->
+<div class="overlay" id="vaultOverlay">
+  <div class="modal vault-modal">
+    <h3><svg viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2" width="22"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>方案库 · 本地存档</h3>
+    <p>把当前方案存档到这台设备，下次打开随取随改；各客户方案互相独立。存档只保存在本浏览器，<b>不会上传网络、清理浏览器数据会删除</b>；重要定稿请同时导出图片留底。</p>
+    <div class="vault-save">
+      <input type="text" id="vaultName" placeholder="方案名称，如：黄牛埔14栋103（留空用项目名）">
+      <button class="btn btn-primary" id="btnVaultSave">存档当前方案</button>
+    </div>
+    <div class="vault-new">
+      <button class="btn btn-ghost" id="btnVaultNew">＋ 新建空白客户方案（不影响已存方案）</button>
+    </div>
+    <div class="vault-list" id="vaultList"></div>
+    <button class="btn btn-ghost close" id="btnVaultClose" style="width:100%">关闭</button>
+  </div>
 </div>
 
 <!-- Export result modal -->
@@ -1045,6 +1114,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     }
     $('previewBody').innerHTML=html;
     $('q_date').textContent='生成日期：'+dateStr;
+    if(typeof updateCurBar==='function') updateCurBar();
   }
 
   function refreshAll(){ syncAmounts(); renderPreview(); }
@@ -1221,6 +1291,146 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
   $('overlay').addEventListener('click',e=>{ if(e.target===$('overlay')) $('overlay').classList.remove('show'); });
   $('btnPrint').addEventListener('click',()=>window.print());
   $('btnReset').addEventListener('click',()=>{ applyState(null); toast('已恢复默认参数'); });
+
+  // ---- 本地方案库：多客户方案并存，互不干扰（数据存本浏览器 localStorage） ----
+  const VAULT_KEY='jdQuoteVaultV1', CUR_KEY='jdQuoteCurV1';
+  let currentVaultId='';
+  let savedSnapshot=''; // 上次存档时的快照，用于判断是否有未存档修改
+  function snap(){ return JSON.stringify(state); }
+  function vaultRead(){
+    try{ const s=localStorage.getItem(VAULT_KEY); const a=s?JSON.parse(s):[]; return Array.isArray(a)?a:[]; }
+    catch(e){ return []; }
+  }
+  function vaultWrite(a){
+    try{ localStorage.setItem(VAULT_KEY,JSON.stringify(a)); return true; }
+    catch(e){ toast('存档失败：浏览器存储不可用或已满'); return false; }
+  }
+  function uid(){ return 'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6); }
+  function nowLabel(){
+    const d=new Date();
+    return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+  }
+  function updateCurBar(){
+    const item=currentVaultId ? vaultRead().find(x=>x.id===currentVaultId) : null;
+    const name=item&&item.name ? item.name : (state.name||'未命名方案');
+    $('curName').textContent=name;
+    const dirty=snap()!==savedSnapshot;
+    const dot=$('curDot');
+    dot.classList.toggle('dirty',dirty);
+    dot.title=item?(dirty?'有未存档修改':'已与存档一致'):'尚未存档';
+    $('curState').textContent = item
+      ? (dirty ? ('已存档 '+item.savedAt+' · 有未存档修改') : ('已存档 · '+item.savedAt))
+      : '尚未存档到本地 · 点「方案库 · 存档」保存';
+  }
+  function renderVaultList(){
+    const arr=vaultRead();
+    const box=$('vaultList');
+    if(!arr.length){ box.innerHTML='<div class="vault-empty">还没有存档。填好方案后点上方「存档当前方案」，即可保存到本机，下次打开继续修改。</div>'; return; }
+    box.innerHTML=arr.map(x=>{
+      const active=x.id===currentVaultId;
+      const nm=x.name||'未命名方案';
+      const meta=(x.data&&x.data.name?x.data.name:'—')+' · 存于 '+x.savedAt+(x.data&&x.data.locked?' · 已锁定':'');
+      return '<div class="vault-item'+(active?' active':'')+'" data-id="'+esc(x.id)+'">'+
+        '<div class="vi-info"><div class="vi-title">'+esc(nm)+(active?' <span style="color:var(--primary);font-size:11px">· 当前</span>':'')+'</div>'+
+        '<div class="vi-meta">'+esc(meta)+'</div></div>'+
+        '<div class="vi-acts">'+
+          '<button class="btn btn-ghost vact-open" data-act="open">打开</button>'+
+          '<button class="btn btn-ghost" data-act="rename">改名</button>'+
+          '<button class="btn btn-ghost vact-del" data-act="del">删除</button>'+
+        '</div></div>';
+    }).join('');
+  }
+  function saveVault(){
+    readForm();
+    const name=$('vaultName').value.trim()||(state.name||'未命名方案');
+    const arr=vaultRead();
+    if(currentVaultId){
+      const idx=arr.findIndex(x=>x.id===currentVaultId);
+      if(idx>=0){
+        arr[idx].name=name; arr[idx].savedAt=nowLabel(); arr[idx].data=clone(state);
+      }else{
+        currentVaultId=uid();
+        arr.unshift({id:currentVaultId,name,savedAt:nowLabel(),data:clone(state)});
+      }
+    }else{
+      currentVaultId=uid();
+      arr.unshift({id:currentVaultId,name,savedAt:nowLabel(),data:clone(state)});
+    }
+    if(!vaultWrite(arr)) return;
+    try{ localStorage.setItem(CUR_KEY,currentVaultId); }catch(e){}
+    savedSnapshot=snap();
+    $('vaultName').value='';
+    renderVaultList(); updateCurBar();
+    toast('已存档：'+name);
+  }
+  function openVault(id){
+    const item=vaultRead().find(x=>x.id===id);
+    if(!item||!item.data) return;
+    applyState(clone(item.data));
+    currentVaultId=id;
+    try{ localStorage.setItem(CUR_KEY,id); }catch(e){}
+    savedSnapshot=snap();
+    $('vaultOverlay').classList.remove('show');
+    updateCurBar();
+    toast('已打开：'+(item.name||'方案'));
+  }
+  function renameVault(id){
+    const arr=vaultRead();
+    const item=arr.find(x=>x.id===id);
+    if(!item) return;
+    const nn=prompt('输入新的方案名称',item.name||'');
+    if(nn===null) return;
+    item.name=nn.trim()||item.name;
+    if(!vaultWrite(arr)) return;
+    renderVaultList(); updateCurBar();
+    toast('已改名');
+  }
+  function delVault(id){
+    const item=vaultRead().find(x=>x.id===id);
+    if(!item) return;
+    if(!confirm('确定删除存档「'+(item.name||'方案')+'」？删除后无法恢复。')) return;
+    if(!vaultWrite(vaultRead().filter(x=>x.id!==id))) return;
+    if(currentVaultId===id){ currentVaultId=''; try{ localStorage.removeItem(CUR_KEY); }catch(e){} }
+    renderVaultList(); updateCurBar();
+    toast('已删除存档');
+  }
+  function newPlan(){
+    const dirty=currentVaultId && snap()!==savedSnapshot;
+    if(dirty && !confirm('当前方案有未存档的修改，新建后这些修改会丢失（已存档的方案不受影响）。确定新建吗？')) return;
+    // 空白模板：保留折扣梯度，清空客户数据与备注
+    applyState({
+      name:'', area:0, unit:0, total:0, assessed:0,
+      remark:'', locked:false, lockedDate:'',
+      rounds:[
+        {mode:'pct',pct:100,manual:''},
+        {mode:'pct',pct:100,manual:''},
+        {mode:'pct',pct:84.8,manual:''},
+        {mode:'pct',pct:70.22,manual:''},
+        {mode:'pct',pct:56.17,manual:''}
+      ]
+    });
+    currentVaultId='';
+    try{ localStorage.removeItem(CUR_KEY); }catch(e){}
+    savedSnapshot=snap();
+    $('vaultOverlay').classList.remove('show');
+    updateCurBar();
+    try{ history.replaceState(null,'',location.href.split('#')[0]); }catch(e){}
+    toast('已新建空白方案，请填写新客户信息');
+  }
+  $('btnVault').addEventListener('click',()=>{ renderVaultList(); $('vaultOverlay').classList.add('show'); });
+  $('btnVaultClose').addEventListener('click',()=>$('vaultOverlay').classList.remove('show'));
+  $('vaultOverlay').addEventListener('click',e=>{ if(e.target===$('vaultOverlay')) $('vaultOverlay').classList.remove('show'); });
+  $('btnVaultSave').addEventListener('click',saveVault);
+  $('btnVaultNew').addEventListener('click',newPlan);
+  $('btnNewPlan').addEventListener('click',newPlan);
+  $('vaultList').addEventListener('click',e=>{
+    const btn=e.target.closest('button[data-act]'); if(!btn) return;
+    const row=btn.closest('.vault-item'); if(!row) return;
+    const id=row.dataset.id, act=btn.dataset.act;
+    if(act==='open') openVault(id);
+    else if(act==='rename') renameVault(id);
+    else if(act==='del') delVault(id);
+  });
 
   // ---- 导出方案（纯 Canvas 手绘，不依赖 html2canvas，手机稳定、无水印） ----
   let lastImgData='', lastBlobUrl='';
@@ -1508,7 +1718,20 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
 
   window.addEventListener('hashchange',loadFromHash);
   loadFromHash();
+  const hadHash=/p=[^&]+/.test(location.hash);
+  if(!hadHash){
+    // 没有分享参数时，恢复上次打开的本地存档方案
+    try{
+      const cid=localStorage.getItem(CUR_KEY);
+      if(cid){
+        const item=vaultRead().find(x=>x.id===cid);
+        if(item&&item.data){ applyState(clone(item.data)); currentVaultId=cid; }
+      }
+    }catch(e){}
+  }
   applyState(state);
+  savedSnapshot=snap();
+  updateCurBar();
 })();
 </script>
 </body>
