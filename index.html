@@ -684,6 +684,11 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
   .vault-item .vi-acts .vact-open{background:var(--primary);color:#fff;border-color:var(--primary)}
   .vault-item .vi-acts .vact-del{color:#c81623}
   .vault-empty{padding:26px;text-align:center;color:var(--muted);font-size:13px;line-height:1.7}
+  .vault-tools{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+  .vault-tools .btn{padding:8px 12px;font-size:12.5px}
+  .vault-cloudstate{font-size:11.5px;color:var(--muted);margin-bottom:12px;line-height:1.6}
+  .vault-cloudstate.ok{color:#1a8a4a}
+  .vault-cloudstate.err{color:#c81623}
 
   /* ============ 平板 ============ */
   @media(max-width:900px){
@@ -933,7 +938,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       恢复默认
     </button>
     <div class="spacer"></div>
-    <span class="hint">定稿后点「方案库 · 存档」把本方案存到本机（下次可打开继续改）；做新客户点「新建客户方案」，互不干扰。手机导出：点「导出方案」→「在新页面打开原图」→ 长按存相册；⚠️ 直接点「打印」会有 WorkBuddy 预览水印</span>
+    <span class="hint">定稿后点「方案库 · 存档」把本方案存下来（下次可打开继续改）；做新客户点「新建客户方案」，互不干扰。方案库可「同步到云端」跨设备共享，或「导出文件」备份。手机导出：点「导出方案」→「在新页面打开原图」→ 长按存相册；⚠️ 直接点「打印」会有 WorkBuddy 预览水印</span>
   </div>
 
 </div>
@@ -941,8 +946,19 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
 <!-- Vault modal -->
 <div class="overlay" id="vaultOverlay">
   <div class="modal vault-modal">
-    <h3><svg viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2" width="22"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>方案库 · 本地存档</h3>
-    <p>把当前方案存档到这台设备，下次打开随取随改；各客户方案互相独立。存档只保存在本浏览器，<b>不会上传网络、清理浏览器数据会删除</b>；重要定稿请同时导出图片留底。</p>
+    <h3><svg viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2" width="22"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>方案库 · 客户方案存档</h3>
+    <p>把当前方案存档，下次打开随取随改；各客户方案互相独立。存档保存在<b>这台设备的浏览器</b>；点「同步到云端」可让<b>手机和电脑看到同一份方案库</b>；也可「导出为文件」备份到微信/网盘，换设备时「导入文件」恢复。</p>
+    <div class="vault-tools">
+      <button class="btn btn-ghost" id="btnCloudSync">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="15" height="15"><path d="M12 18v-6M8 12l4-4 4 4M20 16.5A4.5 4.5 0 0 0 17.5 8h-1.2A7 7 0 1 0 5 15"/></svg>
+        同步到云端
+      </button>
+      <button class="btn btn-ghost" id="btnCloudPull">从云端拉取</button>
+      <button class="btn btn-ghost" id="btnVaultExport">导出方案库文件</button>
+      <button class="btn btn-ghost" id="btnVaultImport">导入方案库文件</button>
+      <input type="file" id="vaultImportFile" accept=".json,application/json" hidden>
+    </div>
+    <div class="vault-cloudstate" id="vaultCloudState">云同步未配置</div>
     <div class="vault-save">
       <input type="text" id="vaultName" placeholder="方案名称，如：黄牛埔14栋103（留空用项目名）">
       <button class="btn btn-primary" id="btnVaultSave">存档当前方案</button>
@@ -1294,6 +1310,71 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
 
   // ---- 本地方案库：多客户方案并存，互不干扰（数据存本浏览器 localStorage） ----
   const VAULT_KEY='jdQuoteVaultV1', CUR_KEY='jdQuoteCurV1';
+
+  // ---- 云同步配置（jsonbin.io）：填入 Master Key 与 Bin Id 后即自动云端同步 ----
+  // 这两个值由部署方（开发者）填写，普通用户无需操作。
+  const CLOUD_CFG = {
+    MASTER_KEY: '$2a$10$OdZxhp8E1BYekW8b8RiumOzbBMN0PRZ3bclQjmd7YmMrPzAtgX92G',      // jsonbin.io 的 X-Master-Key（形如 $2a$10$...）
+    BIN_ID: '6b21fa951b791d55a1f6f193',          // jsonbin.io 的 bin 编号（形如 66a1f...）
+    BIN_NAME: 'jdQuoteVaultV1' // 仅用于新建 bin 时命名
+  };
+  const CLOUD_ENABLED = /^https?:/i.test(location.protocol) && !!CLOUD_CFG.MASTER_KEY && !!CLOUD_CFG.BIN_ID;
+  let cloudBusy = false;
+  function cloudState(text, cls){
+    const el=$('vaultCloudState'); if(!el) return;
+    el.textContent = text;
+    el.className = 'vault-cloudstate' + (cls?(' '+cls):'');
+  }
+  function refreshCloudState(){
+    if(CLOUD_ENABLED){
+      cloudState('云同步已启用：存档会自动上传云端，手机/电脑打开本页面可拉取同一份方案库。', 'ok');
+    }else{
+      cloudState('云同步未配置（当前仅保存在本机浏览器）。可先用「导出方案库文件」备份，或稍后填入云端配置。', '');
+    }
+  }
+  // 云 API：读取/写入整个方案库
+  async function cloudPull(){
+    if(!CLOUD_ENABLED) throw new Error('云端未配置');
+    const r = await fetch('https://api.jsonbin.io/v3/b/'+CLOUD_CFG.BIN_ID+'/latest', {
+      headers: { 'X-Master-Key': CLOUD_CFG.MASTER_KEY }
+    });
+    if(!r.ok) throw new Error('拉取失败 HTTP '+r.status);
+    const j = await r.json();
+    return (j && j.record && Array.isArray(j.record.items)) ? j.record.items : [];
+  }
+  async function cloudPush(items){
+    if(!CLOUD_ENABLED) throw new Error('云端未配置');
+    const r = await fetch('https://api.jsonbin.io/v3/b/'+CLOUD_CFG.BIN_ID, {
+      method: 'PUT',
+      headers: { 'X-Master-Key': CLOUD_CFG.MASTER_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items: items, updatedAt: Date.now() })
+    });
+    if(!r.ok) throw new Error('上传失败 HTTP '+r.status);
+    return true;
+  }
+  // 合并策略：以 id 为键，取 savedAt 较新的记录，避免覆盖新改的
+  function mergeVault(local, remote){
+    const map = new Map();
+    local.forEach(x=>{ if(x&&x.id) map.set(x.id, x); });
+    remote.forEach(x=>{
+      if(!x||!x.id) return;
+      const cur = map.get(x.id);
+      if(!cur || String(x.savedAt||'') > String(cur.savedAt||'')) map.set(x.id, x);
+    });
+    return Array.from(map.values()).sort((a,b)=>String(b.savedAt||'').localeCompare(String(a.savedAt||'')));
+  }
+  // 自动同步（静默）：有云端配置时，存档后自动上传
+  async function autoCloudSync(){
+    if(!CLOUD_ENABLED || cloudBusy) return;
+    cloudBusy = true;
+    try{
+      const merged = await cloudPull();
+      const all = mergeVault(vaultRead(), merged);
+      vaultWrite(all);
+      await cloudPush(all);
+    }catch(e){ console.warn('autoCloudSync', e); }
+    finally{ cloudBusy = false; }
+  }
   let currentVaultId='';
   let savedSnapshot=''; // 上次存档时的快照，用于判断是否有未存档修改
   function snap(){ return JSON.stringify(state); }
@@ -1362,6 +1443,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     $('vaultName').value='';
     renderVaultList(); updateCurBar();
     toast('已存档：'+name);
+    if(CLOUD_ENABLED) autoCloudSync();
   }
   function openVault(id){
     const item=vaultRead().find(x=>x.id===id);
@@ -1384,6 +1466,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     if(!vaultWrite(arr)) return;
     renderVaultList(); updateCurBar();
     toast('已改名');
+    if(CLOUD_ENABLED) autoCloudSync();
   }
   function delVault(id){
     const item=vaultRead().find(x=>x.id===id);
@@ -1393,6 +1476,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     if(currentVaultId===id){ currentVaultId=''; try{ localStorage.removeItem(CUR_KEY); }catch(e){} }
     renderVaultList(); updateCurBar();
     toast('已删除存档');
+    if(CLOUD_ENABLED){
+      (async()=>{ try{ await cloudPush(vaultRead()); }catch(e){ console.warn('del sync',e); } })();
+    }
   }
   function newPlan(){
     const dirty=currentVaultId && snap()!==savedSnapshot;
@@ -1417,7 +1503,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     try{ history.replaceState(null,'',location.href.split('#')[0]); }catch(e){}
     toast('已新建空白方案，请填写新客户信息');
   }
-  $('btnVault').addEventListener('click',()=>{ renderVaultList(); $('vaultOverlay').classList.add('show'); });
+  $('btnVault').addEventListener('click',()=>{ renderVaultList(); refreshCloudState(); $('vaultOverlay').classList.add('show'); });
   $('btnVaultClose').addEventListener('click',()=>$('vaultOverlay').classList.remove('show'));
   $('vaultOverlay').addEventListener('click',e=>{ if(e.target===$('vaultOverlay')) $('vaultOverlay').classList.remove('show'); });
   $('btnVaultSave').addEventListener('click',saveVault);
@@ -1431,6 +1517,74 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     else if(act==='rename') renameVault(id);
     else if(act==='del') delVault(id);
   });
+
+  // ---- 云同步与方案库文件导出/导入 ----
+  async function doCloudSync(){
+    if(!CLOUD_ENABLED){ toast('云端未配置：可用「导出方案库文件」备份'); return; }
+    if(cloudBusy) return;
+    cloudBusy=true; cloudState('正在上传到云端…','');
+    try{
+      const remote = await cloudPull();
+      const all = mergeVault(vaultRead(), remote);
+      vaultWrite(all);
+      await cloudPush(all);
+      renderVaultList(); updateCurBar();
+      cloudState('✅ 已同步到云端：共 '+all.length+' 个方案（手机/电脑打开本页即可拉取）。','ok');
+      toast('已同步到云端');
+    }catch(e){ cloudState('上传失败：'+e.message,'err'); toast('同步失败：'+e.message); }
+    finally{ cloudBusy=false; }
+  }
+  async function doCloudPull(){
+    if(!CLOUD_ENABLED){ toast('云端未配置：可用「导入方案库文件」恢复'); return; }
+    if(cloudBusy) return;
+    cloudBusy=true; cloudState('正在从云端拉取…','');
+    try{
+      const remote = await cloudPull();
+      const all = mergeVault(vaultRead(), remote);
+      vaultWrite(all);
+      renderVaultList(); updateCurBar();
+      cloudState('✅ 已从云端拉取：共 '+all.length+' 个方案。','ok');
+      toast('已从云端拉取');
+    }catch(e){ cloudState('拉取失败：'+e.message,'err'); toast('拉取失败：'+e.message); }
+    finally{ cloudBusy=false; }
+  }
+  function doVaultExport(){
+    const arr=vaultRead();
+    if(!arr.length){ toast('方案库为空，没有可导出的存档'); return; }
+    const payload={ app:'jd-auction-quote', type:'vault-export', exportedAt:new Date().toISOString(), count:arr.length, items:arr };
+    const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement('a');
+    const d=new Date();
+    a.href=url;
+    a.download='拍卖方案库_'+d.getFullYear()+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0')+'.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),4000);
+    toast('方案库文件已导出，可存到微信/网盘');
+  }
+  function doVaultImport(file){
+    if(!file){ return; }
+    const fr=new FileReader();
+    fr.onload=()=>{
+      try{
+        const data=JSON.parse(fr.result);
+        const incoming=Array.isArray(data)?data:(data&&Array.isArray(data.items)?data.items:null);
+        if(!incoming){ toast('文件格式不对，请选择本工具导出的 .json 方案库文件'); return; }
+        const all=mergeVault(vaultRead(), incoming);
+        if(!vaultWrite(all)) return;
+        renderVaultList(); updateCurBar();
+        toast('已导入：'+incoming.length+' 个方案（已合并去重）');
+        if(CLOUD_ENABLED) autoCloudSync();
+      }catch(e){ toast('导入失败：文件不是有效的方案库 JSON'); }
+    };
+    fr.readAsText(file);
+  }
+  $('btnCloudSync').addEventListener('click',doCloudSync);
+  $('btnCloudPull').addEventListener('click',doCloudPull);
+  $('btnVaultExport').addEventListener('click',doVaultExport);
+  $('btnVaultImport').addEventListener('click',()=>{ $('vaultImportFile').value=''; $('vaultImportFile').click(); });
+  $('vaultImportFile').addEventListener('change',e=>{ doVaultImport(e.target.files&&e.target.files[0]); });
+  refreshCloudState();
 
   // ---- 导出方案（纯 Canvas 手绘，不依赖 html2canvas，手机稳定、无水印） ----
   let lastImgData='', lastBlobUrl='';
@@ -1732,6 +1886,16 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
   applyState(state);
   savedSnapshot=snap();
   updateCurBar();
+  // 若有云端配置，启动时静默拉取一次云端方案库（不打断当前编辑；分享链接页除外以避免覆盖）
+  if(CLOUD_ENABLED && !hadHash){
+    (async()=>{ try{
+      const remote=await cloudPull();
+      if(remote.length){
+        const all=mergeVault(vaultRead(), remote);
+        vaultWrite(all); renderVaultList(); updateCurBar();
+      }
+    }catch(e){ console.warn('startup cloud pull', e); } })();
+  }
 })();
 </script>
 </body>
