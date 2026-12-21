@@ -610,6 +610,10 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
   .amount{font-weight:700;font-size:15px;color:#c81623}
   .txtval{font-weight:600;font-size:14px;color:var(--primary-dark)}
   .disc{display:inline-block;margin-left:6px;padding:2px 9px;border-radius:12px;background:#fff0ef;border:1px solid var(--border);color:var(--primary-dark);font-size:12px;font-weight:600;white-space:nowrap;vertical-align:middle}
+  /* 金额 + 折扣徽章使用固定宽度两列网格：数字右对齐、徽章居中，保证各行数字落在同一竖线 */
+  .v-money{display:grid;grid-template-columns:132px 76px;align-items:center;justify-content:center;column-gap:6px}
+  .v-money .money-main{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .v-money .disc{margin-left:0;box-sizing:border-box;text-align:center;padding:2px 4px}
   .remark-row .v{text-align:left;line-height:1.75;word-break:break-word;white-space:pre-line}
   .quote-foot{margin-top:16px;display:flex;justify-content:space-between;gap:8px;font-size:11.5px;color:#b39a97;border-top:1px dashed var(--border);padding-top:12px}
 
@@ -766,6 +770,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     .amount{font-size:13px}
     .txtval{font-size:12px}
     .disc{font-size:10.5px;padding:1px 6px;margin-left:3px}
+    .v-money{grid-template-columns:118px 68px;column-gap:4px}
+    .v-money .disc{padding:1px 3px}
     .remark-row .v{font-size:12px;padding:9px 8px}
     .quote-foot{font-size:10px;flex-direction:column;gap:3px}
 
@@ -1057,11 +1063,11 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     if(r.mode==='manual'){
       const raw=(r.manual||'').trim();
       if(raw==='') return '—';
-      if(isNumericText(raw)) return '<span class="amount">'+fmtYuan(parseFloat(raw.replace(/,/g,'')))+'</span> 元';
+      if(isNumericText(raw)) return '<span class="v-money"><span class="money-main"><span class="amount">'+fmtYuan(parseFloat(raw.replace(/,/g,'')))+'</span> 元</span></span>';
       return '<span class="txtval">'+esc(raw)+'</span>';
     }
-    return '<span class="amount">'+fmtYuan(amountOf(r))+'</span> 元'+
-      '<span class="disc">'+discountLabel(r.pct)+'</span>';
+    return '<span class="v-money"><span class="money-main"><span class="amount">'+fmtYuan(amountOf(r))+'</span> 元</span>'+
+      '<span class="disc">'+discountLabel(r.pct)+'</span></span>';
   }
 
   function readForm(){
@@ -1124,7 +1130,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     let html='';
     html+='<tr class="teal"><td class="k">房产</td><td class="v">'+(state.name||'—')+'</td></tr>';
     html+='<tr class="teal"><td class="k">面积（m²）</td><td class="v">'+(state.area?fmt(state.area).replace(/\.00$/,'')+' m²':'—')+'</td></tr>';
-    html+='<tr class="teal"><td class="k">评估价</td><td class="v"><span class="amount">'+fmtYuan(state.assessed)+'</span> 元</td></tr>';
+    html+='<tr class="teal"><td class="k">评估价</td><td class="v"><span class="v-money"><span class="money-main"><span class="amount">'+fmtYuan(state.assessed)+'</span> 元</span></span></td></tr>';
     state.rounds.forEach((r,i)=>{
       html+='<tr class="lite"><td class="k">'+cnNum(i+1)+'拍</td><td class="v">'+valueHTML(r)+'</td></tr>';
     });
@@ -1831,16 +1837,15 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       ctx.fillText(r.k,M+LEFT/2,y+rh/2);
       // 值
       if(r.amount){
+        // 数字右对齐到固定锚点，徽章固定偏移，保证所有行数字落在同一竖线
+        const anchor=M+LEFT+RIGHT*0.58;
         ctx.fillStyle='#c81623'; ctx.font='bold 15px '+FONT;
-        const amtW=ctx.measureText(r.amount).width;
-        let badgeW=0;
-        if(r.disc){ ctx.font='600 12px '+FONT; badgeW=ctx.measureText(r.disc).width+20; }
-        const totalW=amtW+(r.disc?8+badgeW:0);
-        const x=M+LEFT+(RIGHT-totalW)/2;
-        ctx.textAlign='left'; ctx.font='bold 15px '+FONT;
-        ctx.fillText(r.amount,x,y+rh/2);
+        ctx.textAlign='right';
+        ctx.fillText(r.amount,anchor,y+rh/2);
         if(r.disc){
-          const bx=x+amtW+8,by=y+rh/2-12;
+          ctx.font='600 12px '+FONT;
+          const badgeW=ctx.measureText(r.disc).width+20;
+          const bx=anchor+14,by=y+rh/2-12;
           ctx.fillStyle='#fff0ef'; roundRect(ctx,bx,by,badgeW,24,12); ctx.fill();
           ctx.strokeStyle='#f3dad8'; ctx.lineWidth=1; ctx.stroke();
           ctx.fillStyle='#c81623'; ctx.font='600 12px '+FONT; ctx.textAlign='center';
