@@ -1129,7 +1129,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     currentDate=dateStr;
     let html='';
     html+='<tr class="teal"><td class="k">房产</td><td class="v">'+(state.name||'—')+'</td></tr>';
-    html+='<tr class="teal"><td class="k">面积（m²）</td><td class="v">'+(state.area?fmt(state.area).replace(/\.00$/,'')+' m²':'—')+'</td></tr>';
+    html+='<tr class="teal"><td class="k">面积（m²）</td><td class="v"><span class="v-money"><span class="money-main">'+(state.area?fmt(state.area).replace(/\.00$/,'')+' m²':'—')+'</span></span></td></tr>';
     html+='<tr class="teal"><td class="k">评估价</td><td class="v"><span class="v-money"><span class="money-main"><span class="amount">'+fmtYuan(state.assessed)+'</span> 元</span></span></td></tr>';
     state.rounds.forEach((r,i)=>{
       html+='<tr class="lite"><td class="k">'+cnNum(i+1)+'拍</td><td class="v">'+valueHTML(r)+'</td></tr>';
@@ -1856,9 +1856,12 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
         ctx.fillStyle=remark?'#3a2422':'#c81623';
         ctx.font=(remark?'14px':'600 14px')+' '+FONT;
         const lines=wrapText(ctx,txt,RIGHT-PAD*2);
+        // 面积等数值行与金额共用同一右对齐锚点，保证所有数字落在同一竖线；备注左对齐、名称居中
+        const isArea=!!r.k && r.k.indexOf('面积')>=0;
         lines.forEach((ln,li)=>{
-          ctx.textAlign=remark?'left':'center';
-          ctx.fillText(ln,remark?M+LEFT+PAD:M+LEFT+RIGHT/2,y+rh/2+(li-(lines.length-1)/2)*22);
+          ctx.textAlign=remark?'left':(isArea?'right':'center');
+          const tx=remark?M+LEFT+PAD:(isArea?(M+LEFT+RIGHT*0.58):(M+LEFT+RIGHT/2));
+          ctx.fillText(ln,tx,y+rh/2+(li-(lines.length-1)/2)*22);
         });
       }
       ctx.textAlign='center';
