@@ -607,12 +607,12 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
   tbody tr.lite .k{background:#fdebe9;color:var(--primary-dark)}
   tbody tr.lite .v{background:#fffafa}
   tbody tr:nth-child(even).lite .v{background:#fdf4f3}
-  .amount{font-weight:700;font-size:15px;color:#c81623}
+  .amount{font-weight:700;font-size:15px;color:#c81623;font-family:Arial,"Helvetica Neue",sans-serif;font-variant-numeric:tabular-nums}
   .txtval{font-weight:600;font-size:14px;color:var(--primary-dark)}
   .disc{display:inline-block;margin-left:6px;padding:2px 9px;border-radius:12px;background:#fff0ef;border:1px solid var(--border);color:var(--primary-dark);font-size:12px;font-weight:600;white-space:nowrap;vertical-align:middle}
   /* 金额 + 折扣徽章使用固定宽度两列网格：数字右对齐、徽章居中，保证各行数字落在同一竖线 */
   .v-money{display:grid;grid-template-columns:132px 76px;align-items:center;justify-content:center;column-gap:6px}
-  .v-money .money-main{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .v-money .money-main{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;font-family:Arial,"Helvetica Neue",sans-serif}
   .v-money .disc{margin-left:0;box-sizing:border-box;text-align:center;padding:2px 4px}
   .remark-row .v{text-align:left;line-height:1.75;word-break:break-word;white-space:pre-line}
   .quote-foot{margin-top:16px;display:flex;justify-content:space-between;gap:8px;font-size:11.5px;color:#b39a97;border-top:1px dashed var(--border);padding-top:12px}
@@ -1839,7 +1839,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       if(r.amount){
         // 数字右对齐到固定锚点，徽章固定偏移，保证所有行数字落在同一竖线
         const anchor=M+LEFT+RIGHT*0.58;
-        ctx.fillStyle='#c81623'; ctx.font='bold 15px '+FONT;
+        ctx.fillStyle='#c81623'; ctx.font='bold 15px Arial';
         ctx.textAlign='right';
         ctx.fillText(r.amount,anchor,y+rh/2);
         if(r.disc){
@@ -1854,10 +1854,11 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       }else{
         const txt=r.txtval||r.raw||'—';
         ctx.fillStyle=remark?'#3a2422':'#c81623';
-        ctx.font=(remark?'14px':'600 14px')+' '+FONT;
+        // 面积等数值行改用 Arial（数字等宽），与金额每一位垂直对齐；备注仍用中文主字体
+        const isArea=!!r.k && r.k.indexOf('面积')>=0;
+        ctx.font=(remark?'14px':'600 14px')+' '+(isArea?'Arial':FONT);
         const lines=wrapText(ctx,txt,RIGHT-PAD*2);
         // 面积等数值行与金额共用同一右对齐锚点，保证所有数字落在同一竖线；备注左对齐、名称居中
-        const isArea=!!r.k && r.k.indexOf('面积')>=0;
         lines.forEach((ln,li)=>{
           ctx.textAlign=remark?'left':(isArea?'right':'center');
           const tx=remark?M+LEFT+PAD:(isArea?(M+LEFT+RIGHT*0.58):(M+LEFT+RIGHT/2));
