@@ -846,22 +846,37 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       <div class="panel-body">
         <div class="sub-title">项目信息</div>
         <div class="field">
-          <label>房产 / 项目名称</label>
-          <div class="input-wrap"><input type="text" id="f_name" value="东莞市黄江镇黄牛埔村晓庐假日田园14栋103"></div>
-        </div>
-        <div class="row2">
-          <div class="field">
-            <label>建筑面积</label>
-            <div class="input-wrap"><input type="number" id="f_area" value="182.12" step="0.01"><span class="unit">m²</span></div>
-          </div>
-          <div class="field">
-            <label>均价</label>
-            <div class="input-wrap"><input type="number" id="f_unit" value="17325" step="1"><span class="unit">元/m²</span></div>
+          <label>项目类型</label>
+          <div class="input-wrap">
+            <select id="f_kind">
+              <option value="house">房产（含建筑面积）</option>
+              <option value="vehicle">车辆</option>
+              <option value="equipment">设备 / 机器</option>
+              <option value="land">土地使用权</option>
+              <option value="equity">股权 / 债权</option>
+              <option value="other">其他标的</option>
+            </select>
           </div>
         </div>
         <div class="field">
-          <label>总价（按 面积 × 均价 自动计算，可手动覆盖）</label>
-          <div class="input-wrap"><input type="number" id="f_total" value="3155229" step="1"><span class="unit">元</span></div>
+          <label id="lbl_name">房产名称 / 地址</label>
+          <div class="input-wrap"><input type="text" id="f_name" value="东莞市黄江镇黄牛埔村晓庐假日田园14栋103"></div>
+        </div>
+        <div id="areaBlock">
+          <div class="row2">
+            <div class="field">
+              <label>建筑面积</label>
+              <div class="input-wrap"><input type="number" id="f_area" value="182.12" step="0.01"><span class="unit">m²</span></div>
+            </div>
+            <div class="field">
+              <label>均价</label>
+              <div class="input-wrap"><input type="number" id="f_unit" value="17325" step="1"><span class="unit">元/m²</span></div>
+            </div>
+          </div>
+          <div class="field">
+            <label>总价（按 面积 × 均价 自动计算，可手动覆盖）</label>
+            <div class="input-wrap"><input type="number" id="f_total" value="3155229" step="1"><span class="unit">元</span></div>
+          </div>
         </div>
 
         <div class="divider"></div>
@@ -1026,7 +1041,18 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
   };
   const esc = s => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
+  // 项目类型：仅房产有建筑面积（及面积×均价的总价计算）
+  const KIND_MAP = {
+    house:     { label:'房产',     nameLabel:'房产名称 / 地址' },
+    vehicle:   { label:'车辆',     nameLabel:'车辆名称 / 车牌' },
+    equipment: { label:'设备',     nameLabel:'设备名称 / 规格' },
+    land:      { label:'土地使用权', nameLabel:'土地名称 / 位置' },
+    equity:    { label:'股权 / 债权', nameLabel:'标的名称' },
+    other:     { label:'标的',     nameLabel:'标的名称' }
+  };
+  function kindInfo(k){ return KIND_MAP[k] || KIND_MAP.house; }
   const DEFAULTS = {
+    kind:'house',
     name:"东莞市黄江镇黄牛埔村晓庐假日田园14栋103",
     area:182.12, unit:17325, total:3155229,
     assessed:3155229,
@@ -1070,7 +1096,17 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       '<span class="disc">'+discountLabel(r.pct)+'</span></span>';
   }
 
+  function applyKindUI(){
+    const isHouse = state.kind==='house';
+    const info = kindInfo(state.kind);
+    const ab=$('areaBlock'); if(ab) ab.style.display = isHouse ? '' : 'none';
+    const fill=$('btnFillTotal'); if(fill) fill.style.display = isHouse ? '' : 'none';
+    const lbl=$('lbl_name'); if(lbl) lbl.textContent = info.nameLabel;
+    const nf=$('f_name'); if(nf) nf.placeholder = info.nameLabel;
+  }
+
   function readForm(){
+    state.kind=$('f_kind') ? $('f_kind').value : 'house';
     state.name=$('f_name').value.trim();
     state.area=numVal($('f_area').value,0);
     state.unit=numVal($('f_unit').value,0);
@@ -1128,8 +1164,11 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     const dateStr = (state.locked && state.lockedDate) ? state.lockedDate : todayStr;
     currentDate=dateStr;
     let html='';
-    html+='<tr class="teal"><td class="k">房产</td><td class="v">'+(state.name||'—')+'</td></tr>';
-    html+='<tr class="teal"><td class="k">面积（m²）</td><td class="v"><span class="v-money"><span class="money-main">'+(state.area?fmt(state.area).replace(/\.00$/,'')+' m²':'—')+'</span></span></td></tr>';
+    html+='<tr class="teal"><td class="k">'+kindInfo(state.kind).label+'</td><td class="v">'+(state.name||'—')+'</td></tr>';
+    // 仅房产显示建筑面积行；非房产（车辆/设备/股权等）不显示面积
+    if(state.kind==='house'){
+      html+='<tr class="teal"><td class="k">面积（m²）</td><td class="v"><span class="v-money"><span class="money-main">'+(state.area?fmt(state.area).replace(/\.00$/,'')+' m²':'—')+'</span></span></td></tr>';
+    }
     html+='<tr class="teal"><td class="k">评估价</td><td class="v"><span class="v-money"><span class="money-main"><span class="amount">'+fmtYuan(state.assessed)+'</span> 元</span></span></td></tr>';
     state.rounds.forEach((r,i)=>{
       html+='<tr class="lite"><td class="k">'+cnNum(i+1)+'拍</td><td class="v">'+valueHTML(r)+'</td></tr>';
@@ -1190,6 +1229,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     renderRounds(); renderPreview(); toast('已新增一拍');
   });
 
+  $('f_kind').addEventListener('change',()=>{ readForm(); applyKindUI(); renderPreview(); });
   ['f_name','f_remark'].forEach(id=>$(id).addEventListener('input',()=>{ readForm(); renderPreview(); }));
   ['f_area','f_unit'].forEach(id=>$(id).addEventListener('input',()=>{
     $('f_total').value=Math.round(numVal($('f_area').value,0)*numVal($('f_unit').value,0));
@@ -1204,7 +1244,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
 
   // ---- 保存并锁定 / 解锁编辑 ----
   function setEditorDisabled(disabled){
-    const ids=['f_name','f_area','f_unit','f_total','f_assessed','f_remark'];
+    const ids=['f_kind','f_name','f_area','f_unit','f_total','f_assessed','f_remark'];
     ids.forEach(id=>{ const el=$(id); if(el) el.disabled=disabled; });
     document.querySelectorAll('#roundsList input,#roundsList select,#roundsList button').forEach(el=>{ el.disabled=disabled; });
     const add=$('btnAddRound'), fill=$('btnFillTotal');
@@ -1268,6 +1308,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
   function applyState(s){
     state=clone(DEFAULTS);
     if(s){
+      if(s.kind!==undefined) state.kind = KIND_MAP[s.kind] ? s.kind : 'house';
       if(s.name!==undefined) state.name=s.name;
       if(s.area!==undefined) state.area=s.area;
       if(s.unit!==undefined) state.unit=s.unit;
@@ -1283,13 +1324,14 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       if(nr) state.rounds=nr;
       else if(s.p) state.rounds=fromLegacy(s);
     }
+    $('f_kind').value=state.kind;
     $('f_name').value=state.name;
     $('f_area').value=state.area;
     $('f_unit').value=state.unit;
     $('f_total').value=state.total;
     $('f_assessed').value=state.assessed;
     $('f_remark').value=state.remark||'';
-    renderRounds(); renderPreview(); applyLockUI();
+    applyKindUI(); renderRounds(); renderPreview(); applyLockUI();
     if(typeof scheduleAutoSync==='function') scheduleAutoSync();
   }
   function loadFromHash(){
