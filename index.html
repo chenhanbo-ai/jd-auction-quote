@@ -1313,10 +1313,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       if(s.area!==undefined) state.area=s.area;
       if(s.unit!==undefined) state.unit=s.unit;
       if(s.total!==undefined) state.total=s.total;
-      // 兼容旧链接：旧版评估价以「万元」存储（通常 < 10万），放大为「元」
-      let av=s.assessed;
-      if(typeof av==='number' && av>0 && av<100000) av=Math.round(av*10000);
-      if(av!==undefined) state.assessed=av;
+      // 评估价统一以「元」存储，按原值读取，不做任何单位换算
+      if(s.assessed!==undefined) state.assessed=s.assessed;
       if(s.remark!==undefined) state.remark=s.remark;
       if(s.locked!==undefined) state.locked=!!s.locked;
       if(s.lockedDate!==undefined) state.lockedDate=s.lockedDate;
