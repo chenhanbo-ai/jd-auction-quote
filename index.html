@@ -2082,10 +2082,10 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
   if(CLOUD_ENABLED && !hadHash){
     (async()=>{ try{
       const remote=await cloudPull();
-      if(remote.length){
-        const all=mergeVault(vaultRead(), remote);
-        vaultWrite(all); renderVaultList(); updateCurBar();
-      }
+      const del=mergeDeleted(delRead(), remote.deleted);
+      delWrite(del);
+      const all=mergeVault(vaultRead(), remote.items, del);
+      vaultWrite(all); renderVaultList(); updateCurBar();
     }catch(e){ console.warn('startup cloud pull', e); } })();
   }
 })();
