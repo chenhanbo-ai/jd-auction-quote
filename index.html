@@ -1363,7 +1363,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
   $('btnReset').addEventListener('click',()=>{ applyState(null); toast('已恢复默认参数'); });
 
   // ---- 本地方案库：多客户方案并存，互不干扰（数据存本浏览器 localStorage） ----
-  const VAULT_KEY='jdQuoteVaultV1', CUR_KEY='jdQuoteCurV1';
+  const VAULT_KEY='jdQuoteVaultV1', CUR_KEY='jdQuoteCurV1', DEL_KEY='jdQuoteDeletedV1';
 
   // ---- 云同步配置（jsonbin.io）：填入 Master Key 与 Bin Id 后即自动云端同步 ----
   // 这两个值由部署方（开发者）填写，普通用户无需操作。
@@ -1408,20 +1408,25 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     }, 3);
     if(!r.ok) throw new Error('拉取失败 HTTP '+r.status);
     const j = await r.json();
-    return (j && j.record && Array.isArray(j.record.items)) ? j.record.items : [];
+    const rec = (j && j.record) || {};
+    return {
+      items: Array.isArray(rec.items) ? rec.items : [],
+      deleted: (rec.deleted && typeof rec.deleted==='object') ? rec.deleted : {}
+    };
   }
-  async function cloudPush(items){
+  async function cloudPush(items, deleted){
     if(!CLOUD_ENABLED) throw new Error('云端未配置');
     const r = await fetchRetry('https://api.jsonbin.io/v3/b/'+CLOUD_CFG.BIN_ID, {
       method: 'PUT',
       headers: { 'X-Master-Key': CLOUD_CFG.MASTER_KEY, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ items: items, updatedAt: Date.now() })
+      body: JSON.stringify({ items: items, deleted: deleted||{}, updatedAt: Date.now() })
     }, 3);
     if(!r.ok) throw new Error('上传失败 HTTP '+r.status);
     return true;
   }
   // 合并策略：以 id 为键，取修改时间（updatedAt，旧数据回退 savedAt）较新的记录，避免覆盖新改的
-  function mergeVault(local, remote){
+  // 并应用「删除墓碑」：被标记删除的 id 不再复活（删除优先于合并）
+  function mergeVault(local, remote, delMap){
     const map = new Map();
     local.forEach(x=>{ if(x&&x.id) map.set(x.id, x); });
     remote.forEach(x=>{
@@ -1429,7 +1434,23 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       const cur = map.get(x.id);
       if(!cur || itemTime(x) > itemTime(cur)) map.set(x.id, x);
     });
-    return Array.from(map.values()).sort((a,b)=>itemTime(b)-itemTime(a));
+    const del = delMap || {};
+    return Array.from(map.values())
+      .filter(x=>!del[x.id])
+      .sort((a,b)=>itemTime(b)-itemTime(a));
+  }
+  // 合并删除墓碑：以 id 为键取较大的删除时间戳
+  function mergeDeleted(a, b){
+    const out = Object.assign({}, a||{});
+    Object.keys(b||{}).forEach(k=>{
+      if(!(k in out) || Number(b[k]) > Number(out[k])) out[k] = Number(b[k]);
+    });
+    return out;
+  }
+  function markDeleted(id){
+    const d = delRead();
+    d[id] = Date.now();
+    delWrite(d);
   }
   function itemTime(x){
     if(x && typeof x.updatedAt==='number' && x.updatedAt>0) return x.updatedAt;
@@ -1459,10 +1480,12 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     // 先回写当前编辑内容再拉取，避免「拉取消掉刚改的」
     let local = syncCurrentIntoVault();
     const remote = await cloudPull();
-    const all = mergeVault(local, remote);
+    const del = mergeDeleted(delRead(), remote.deleted);
+    delWrite(del);
+    const all = mergeVault(local, remote.items, del);
     vaultWrite(all);
     savedSnapshot = snap(); // 已与库一致
-    await cloudPush(all);
+    await cloudPush(all, del);
     return all;
   }
   // 自动同步（静默）：有云端配置时，存档/修改/复制/删除后自动上传；失败会提示
@@ -1512,6 +1535,14 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
   function vaultWrite(a){
     try{ localStorage.setItem(VAULT_KEY,JSON.stringify(a)); return true; }
     catch(e){ toast('存档失败：浏览器存储不可用或已满'); return false; }
+  }
+  function delRead(){
+    try{ const s=localStorage.getItem(DEL_KEY); const o=s?JSON.parse(s):{}; return (o&&typeof o==='object')?o:{}; }
+    catch(e){ return {}; }
+  }
+  function delWrite(o){
+    try{ localStorage.setItem(DEL_KEY,JSON.stringify(o)); return true; }
+    catch(e){ return false; }
   }
   function uid(){ return 'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6); }
   function nowLabel(){
@@ -1624,6 +1655,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     if(!item) return;
     if(!confirm('确定删除存档「'+(item.name||'方案')+'」？删除后无法恢复。')) return;
     if(!vaultWrite(vaultRead().filter(x=>x.id!==id))) return;
+    markDeleted(id); // 记录删除墓碑，防止下一次同步从云端复活
     if(currentVaultId===id){ currentVaultId=''; try{ localStorage.removeItem(CUR_KEY); }catch(e){} }
     renderVaultList(); updateCurBar();
     toast('已删除存档');
@@ -1688,7 +1720,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     enqueueCloud(async()=>{
       try{
         const remote = await cloudPull();
-        const all = mergeVault(vaultRead(), remote);
+        const del = mergeDeleted(delRead(), remote.deleted);
+        delWrite(del);
+        const all = mergeVault(vaultRead(), remote.items, del);
         vaultWrite(all);
         // 如果当前打开的方案在云端有更新，且本地没改过，也刷新编辑区
         if(currentVaultId && snap()===savedSnapshot){
@@ -1704,7 +1738,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
   function doVaultExport(){
     const arr=vaultRead();
     if(!arr.length){ toast('方案库为空，没有可导出的存档'); return; }
-    const payload={ app:'jd-auction-quote', type:'vault-export', exportedAt:new Date().toISOString(), count:arr.length, items:arr };
+    const payload={ app:'jd-auction-quote', type:'vault-export', exportedAt:new Date().toISOString(), count:arr.length, items:arr, deleted:delRead() };
     const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
     const url=URL.createObjectURL(blob);
     const a=document.createElement('a');
@@ -1723,7 +1757,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
         const data=JSON.parse(fr.result);
         const incoming=Array.isArray(data)?data:(data&&Array.isArray(data.items)?data.items:null);
         if(!incoming){ toast('文件格式不对，请选择本工具导出的 .json 方案库文件'); return; }
-        const all=mergeVault(vaultRead(), incoming);
+        const del=mergeDeleted(delRead(), data&&data.deleted);
+        delWrite(del);
+        const all=mergeVault(vaultRead(), incoming, del);
         if(!vaultWrite(all)) return;
         renderVaultList(); updateCurBar();
         toast('已导入：'+incoming.length+' 个方案（已合并去重）');
