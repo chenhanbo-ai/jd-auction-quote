@@ -657,6 +657,10 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
   .export-btns .btn.half{flex:1 1 calc(50% - 5px)}
   .export-btns .btn.btn-save{background:#c81623;color:#fff;border-color:#c81623;font-weight:700}
   .album-tip{display:none;font-size:12.5px;color:#c81623;background:#fff1f1;border:1px solid #f3c3c3;border-radius:8px;padding:8px 10px;margin-top:10px;line-height:1.6}
+  /* 房屋处置方案弹窗 */
+  .disposal-modal{max-width:640px}
+  .disposal-textarea{width:100%;min-height:340px;font-size:13.5px;line-height:1.9;font-family:"PingFang SC","Microsoft YaHei",sans-serif;padding:12px 14px;box-sizing:border-box}
+  .disposal-tip{font-size:12.5px;color:#8a5b12;background:#fff8ec;border:1px solid #f2d6a6;border-radius:9px;padding:9px 12px;line-height:1.7;margin-bottom:12px}
 
   .toast{position:fixed;bottom:28px;left:50%;transform:translateX(-50%) translateY(20px);background:#c81623;color:#fff;padding:12px 22px;border-radius:30px;font-size:13px;opacity:0;pointer-events:none;transition:.3s;z-index:80;box-shadow:0 10px 30px rgba(0,0,0,.2);max-width:90vw;text-align:center}
   .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
@@ -947,6 +951,10 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
       导出方案
     </button>
+    <button class="btn btn-primary" id="btnDisposal">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/></svg>
+      房屋处置方案 PDF
+    </button>
     <button class="btn btn-ghost" id="btnShare">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>
       生成分享链接
@@ -1008,6 +1016,21 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       <button class="btn btn-ghost half" id="btnDlPdf2">下载 PDF</button>
     </div>
     <button class="btn btn-ghost close" id="btnExportClose" style="width:100%">关闭</button>
+  </div>
+</div>
+
+<!-- Disposal proposal modal -->
+<div class="overlay" id="disposalOverlay">
+  <div class="modal disposal-modal">
+    <h3><svg viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2" width="22"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/></svg>房屋处置方案（可编辑）</h3>
+    <div class="disposal-tip">已按当前方案数据自动套用「房屋处置方案」模板生成，可直接在下方修改文字（如居住/权属情况、公示天数、费用约定等），再导出 PDF。<b>导出为 A4 标准排版，中文清晰、无水印。</b></div>
+    <textarea id="disposalText" class="disposal-textarea" spellcheck="false"></textarea>
+    <div class="export-btns">
+      <button class="btn btn-save" id="btnDisposalPdf">下载 PDF</button>
+      <button class="btn btn-ghost half" id="btnDisposalImg">下载图片</button>
+      <button class="btn btn-ghost half" id="btnDisposalRegen">重新按当前方案生成</button>
+    </div>
+    <button class="btn btn-ghost close" id="btnDisposalClose" style="width:100%">关闭</button>
   </div>
 </div>
 
@@ -2058,6 +2081,150 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       img.src=lastImgData;
     }catch(err){ console.error('PDF失败',err); toast('PDF 生成失败，请用「下载图片」'); }
   }
+  // ---- 房屋处置方案 PDF（四段式公文，A4 排版，纯 Canvas 手绘 + jsPDF，中文清晰无水印） ----
+  function disposalDiscountLabel(rawPct){
+    const pct=numVal(rawPct,0);
+    if(Math.abs(pct-100)<1e-9) return '询价原价';
+    if(pct>100){
+      const up=Number(round2(pct-100).toFixed(2)).toString();
+      return '询价结果上浮'+up+'%';
+    }
+    const zhe=Number(round2(pct/10).toFixed(2)).toString();
+    return '询价'+zhe+'折';
+  }
+  function disposalAmt(r){
+    if(r.mode==='manual'){
+      const raw=(r.manual||'').trim();
+      return isNumericText(raw) ? fmtYuan(parseFloat(raw.replace(/,/g,'')))+'元' : raw;
+    }
+    return fmtYuan(amountOf(r))+'元';
+  }
+  function disposalClientName(){
+    try{
+      const item=currentVaultId ? vaultRead().find(x=>x.id===currentVaultId) : null;
+      if(item && item.name) return item.name;
+    }catch(e){}
+    return '';
+  }
+  // 按当前方案数据生成四段式「房屋处置方案」文本
+  function buildDisposalText(){
+    const client=disposalClientName();
+    const title=client ? '【'+client+'-房屋处置方案】' : '【房屋处置方案】';
+    const addr=state.name||'—';
+    const area=(state.kind==='house' && state.area) ? fmt(state.area).replace(/\.00$/,'')+'㎡' : '';
+    const unit=(state.kind==='house' && state.unit) ? fmtYuan(state.unit) : '';
+
+    // 解析备注：提取「每次公示 X 个自然日」，其余作为费用约定条目
+    const rk=(state.remark||'').replace(/\r\n?/g,'\n').trim();
+    const rkLines=rk ? rk.split('\n').map(s=>s.trim()).filter(Boolean) : [];
+    let pubDays='7';
+    const feeLines=[];
+    rkLines.forEach(line=>{
+      const m=line.match(/每次公示\s*(\d+)\s*个?自然日/);
+      if(m){ pubDays=m[1]; return; }
+      feeLines.push(line);
+    });
+    if(!feeLines.length){
+      feeLines.push('1、各付各税，买家先垫付，后续可自行向法院申请退税。');
+      feeLines.push('2、若有欠缴物业管理费，由买家承担。');
+      feeLines.push('3、成交后京东收取 2%服务费，由被执行人承担，法院从执行款中支付，不成交不收取费用。');
+      feeLines.push('4、成交后十个自然日内交付房屋给买受人。');
+    }
+
+    const lines=[];
+    lines.push(title);
+    lines.push('一、房产情况');
+    lines.push('房屋坐落：'+addr+(area?'，建筑面积：'+area:'')+'，有人居住。单独所有');
+    lines.push('二、询价情况');
+    lines.push('京东询价结果'+fmtYuan(state.assessed)+'元'+(unit?'，单价'+unit+'元':''));
+    lines.push('三、变价建议');
+    state.rounds.forEach((r,i)=>{
+      const prefix=(i+1)+'、'+(i>0?'若流拍，':'')+cnNum(i+1)+'拍起拍价为';
+      const amt=disposalAmt(r);
+      const suffix=(r.mode==='manual') ? '' : ('，'+disposalDiscountLabel(r.pct));
+      lines.push(prefix+amt+suffix);
+    });
+    lines.push('每次公示 '+pubDays+' 个自然日');
+    lines.push('四、费用约定');
+    feeLines.forEach(l=>lines.push(l));
+    return lines.join('\n');
+  }
+  function openDisposal(){
+    readForm();
+    $('disposalText').value=buildDisposalText();
+    $('disposalOverlay').classList.add('show');
+  }
+  // 把处置方案文本按 A4 比例排版到一或多张 canvas
+  function renderDisposalCanvases(text){
+    const FONT='"PingFang SC","Microsoft YaHei","Hiragino Sans GB",sans-serif';
+    const W=1240, H=Math.round(W*297/210), M=96, CW=W-M*2;
+    const lines=String(text||'').replace(/\r\n?/g,'\n').split('\n');
+    const canvases=[];
+    let cv=document.createElement('canvas'), ctx=cv.getContext('2d');
+    const fresh=()=>{ cv=document.createElement('canvas'); cv.width=W; cv.height=H; ctx=cv.getContext('2d'); ctx.fillStyle='#fff'; ctx.fillRect(0,0,W,H); canvases.push(cv); };
+    fresh();
+    let y=M+24;
+    lines.forEach((raw,idx)=>{
+      const line=raw.trimEnd();
+      if(line===''){ y+=16; return; }
+      const isTitle = idx===0;
+      const isSection = /^[一二三四五六七八九十]+、/.test(line);
+      const size=isTitle?32:(isSection?24:21);
+      const lh=isTitle?50:(isSection?44:38);
+      const gap=isTitle?12:(isSection?14:6);
+      ctx.font=(isTitle||isSection?'bold ':'')+size+'px '+FONT;
+      ctx.fillStyle=isTitle?'#111':(isSection?'#c81623':'#1a1a1a');
+      ctx.textAlign=isTitle?'center':'left';
+      const sub=wrapText(ctx,line,CW);
+      sub.forEach(s=>{
+        if(y+lh>H-M+10){ fresh(); ctx.font=(isTitle||isSection?'bold ':'')+size+'px '+FONT; ctx.fillStyle=isTitle?'#111':(isSection?'#c81623':'#1a1a1a'); ctx.textAlign=isTitle?'center':'left'; y=M+20; }
+        ctx.fillText(s,isTitle?W/2:M,y);
+        y+=lh;
+      });
+      y+=gap;
+    });
+    return canvases;
+  }
+  function downloadDisposalPdf(){
+    const text=$('disposalText').value;
+    if(!text.trim()){ toast('内容为空'); return; }
+    if(!window.jspdf || !window.jspdf.jsPDF){ toast('PDF 组件未加载，请改用「下载图片」'); return; }
+    try{
+      const {jsPDF}=window.jspdf;
+      const cvs=renderDisposalCanvases(text);
+      const pdf=new jsPDF({orientation:'portrait',unit:'mm',format:'a4'});
+      const pw=pdf.internal.pageSize.getWidth(), ph=pdf.internal.pageSize.getHeight();
+      cvs.forEach((cv,i)=>{
+        if(i>0) pdf.addPage();
+        pdf.addImage(cv.toDataURL('image/png'),'PNG',0,0,pw,ph);
+      });
+      const fname=(disposalClientName()?disposalClientName()+'-':'')+'房屋处置方案.pdf';
+      pdf.save(fname);
+      toast('PDF 已下载');
+    }catch(err){ console.error('处置方案PDF失败',err); toast('PDF 生成失败，请改用「下载图片」'); }
+  }
+  function downloadDisposalImg(){
+    const text=$('disposalText').value;
+    if(!text.trim()){ toast('内容为空'); return; }
+    const cvs=renderDisposalCanvases(text);
+    const fname=(disposalClientName()?disposalClientName()+'-':'')+'房屋处置方案.png';
+    cvs.forEach((cv,i)=>{
+      const a=document.createElement('a');
+      a.href=cv.toDataURL('image/png');
+      a.download=cvs.length>1?(fname.replace(/\.png$/,'-'+(i+1)+'.png')):fname;
+      document.body.appendChild(a); a.click(); a.remove();
+    });
+    toast('图片已下载');
+  }
+  $('btnDisposal').addEventListener('click',openDisposal);
+  $('btnDisposalPdf').addEventListener('click',downloadDisposalPdf);
+  $('btnDisposalImg').addEventListener('click',downloadDisposalImg);
+  $('btnDisposalRegen').addEventListener('click',()=>{
+    readForm(); $('disposalText').value=buildDisposalText(); toast('已按当前方案重新生成');
+  });
+  $('btnDisposalClose').addEventListener('click',()=>$('disposalOverlay').classList.remove('show'));
+  $('disposalOverlay').addEventListener('click',e=>{ if(e.target===$('disposalOverlay')) $('disposalOverlay').classList.remove('show'); });
+
   $('btnPdf').addEventListener('click',exportImage);
   $('btnSaveAlbum').addEventListener('click',saveToAlbum);
   $('btnOpenImg').addEventListener('click',openOriginal);
