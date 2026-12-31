@@ -1083,7 +1083,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     if(Math.abs(pct-100)<1e-9) return '询价结果';
     if(pct>100){
       const up = Number(round2(pct-100).toFixed(2)).toString();
-      return '上调询价结果'+up+'%';
+      return '询价结果上浮'+up+'%';
     }
     const zhe = round2(pct/10);
     const s = Number(zhe.toFixed(2)).toString();
